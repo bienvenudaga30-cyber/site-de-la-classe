@@ -1,0 +1,626 @@
+import { useState, useEffect, useRef } from "react";
+
+const STORAGE_KEY_USERS = "groupe-users";
+const STORAGE_KEY_MESSAGES = "groupe-messages";
+
+const DEFAULT_USERS = [
+  { id: 1, username: "admin", password: "admin123", isAdmin: true, color: "#FF6B6B", avatar: "👑" },
+  { id: 2, username: "ami2", password: "pass002", isAdmin: false, color: "#4ECDC4", avatar: "🌊" },
+  { id: 3, username: "ami3", password: "pass003", isAdmin: false, color: "#45B7D1", avatar: "⚡" },
+  { id: 4, username: "ami4", password: "pass004", isAdmin: false, color: "#96CEB4", avatar: "🌿" },
+  { id: 5, username: "ami5", password: "pass005", isAdmin: false, color: "#FFEAA7", avatar: "☀️" },
+  { id: 6, username: "ami6", password: "pass006", isAdmin: false, color: "#DDA0DD", avatar: "🌸" },
+  { id: 7, username: "ami7", password: "pass007", isAdmin: false, color: "#F0A500", avatar: "🔥" },
+  { id: 8, username: "ami8", password: "pass008", isAdmin: false, color: "#A8E6CF", avatar: "🍃" },
+  { id: 9, username: "ami9", password: "pass009", isAdmin: false, color: "#FF8B94", avatar: "🌺" },
+  { id: 10, username: "ami10", password: "pass010", isAdmin: false, color: "#B5EAD7", avatar: "💫" },
+  { id: 11, username: "ami11", password: "pass011", isAdmin: false, color: "#C7CEEA", avatar: "🎵" },
+  { id: 12, username: "ami12", password: "pass012", isAdmin: false, color: "#FFDAC1", avatar: "🎨" },
+  { id: 13, username: "ami13", password: "pass013", isAdmin: false, color: "#E2F0CB", avatar: "🌈" },
+  { id: 14, username: "ami14", password: "pass014", isAdmin: false, color: "#B5B9FF", avatar: "✨" },
+];
+
+export default function App() {
+  const [users, setUsers] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loginUsername, setLoginUsername] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [messageText, setMessageText] = useState("");
+  const [view, setView] = useState("chat"); // chat | admin
+  const [editingUser, setEditingUser] = useState(null);
+  const [editForm, setEditForm] = useState({ username: "", password: "" });
+  const [editError, setEditError] = useState("");
+  const [editSuccess, setEditSuccess] = useState("");
+  const [showMembers, setShowMembers] = useState(false);
+  const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const usersRes = await window.storage.get(STORAGE_KEY_USERS);
+        if (usersRes) setUsers(JSON.parse(usersRes.value));
+        else setUsers(DEFAULT_USERS);
+      } catch {
+        setUsers(DEFAULT_USERS);
+      }
+      try {
+        const msgsRes = await window.storage.get(STORAGE_KEY_MESSAGES);
+        if (msgsRes) setMessages(JSON.parse(msgsRes.value));
+        else setMessages([]);
+      } catch {
+        setMessages([]);
+      }
+    };
+    loadData();
+  }, []);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const saveUsers = async (newUsers) => {
+    setUsers(newUsers);
+    try { await window.storage.set(STORAGE_KEY_USERS, JSON.stringify(newUsers)); } catch {}
+  };
+
+  const saveMessages = async (newMessages) => {
+    setMessages(newMessages);
+    try { await window.storage.set(STORAGE_KEY_MESSAGES, JSON.stringify(newMessages)); } catch {}
+  };
+
+  const handleLogin = () => {
+    const user = users.find(u => u.username === loginUsername && u.password === loginPassword);
+    if (user) {
+      setCurrentUser(user);
+      setLoginError("");
+    } else {
+      setLoginError("Identifiant ou mot de passe incorrect.");
+    }
+  };
+
+  const handleSendMessage = async () => {
+    if (!messageText.trim()) return;
+    const newMsg = {
+      id: Date.now(),
+      userId: currentUser.id,
+      username: currentUser.username,
+      color: currentUser.color,
+      avatar: currentUser.avatar,
+      text: messageText.trim(),
+      timestamp: new Date().toISOString(),
+    };
+    const newMessages = [...messages, newMsg];
+    await saveMessages(newMessages);
+    setMessageText("");
+  };
+
+  const handleEditUser = (user) => {
+    setEditingUser(user);
+    setEditForm({ username: user.username, password: user.password });
+    setEditError("");
+    setEditSuccess("");
+  };
+
+  const handleSaveEdit = async () => {
+    const { username, password } = editForm;
+    if (!username.trim() || !password.trim()) {
+      setEditError("Tous les champs sont requis.");
+      return;
+    }
+    const conflict = users.find(u => u.username === username && u.id !== editingUser.id);
+    if (conflict) {
+      setEditError("Cet identifiant est déjà utilisé.");
+      return;
+    }
+    const newUsers = users.map(u => u.id === editingUser.id ? { ...u, username, password } : u);
+    await saveUsers(newUsers);
+    if (currentUser.id === editingUser.id) {
+      setCurrentUser(prev => ({ ...prev, username, password }));
+    }
+    setEditSuccess("Modifié avec succès !");
+    setEditError("");
+    setEditingUser(null);
+  };
+
+  const formatTime = (iso) => {
+    const d = new Date(iso);
+    return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  };
+
+  const formatDate = (iso) => {
+    const d = new Date(iso);
+    return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  };
+
+  const getUserById = (id) => users.find(u => u.id === id);
+
+  // Group messages by date
+  const groupedMessages = [];
+  let lastDate = "";
+  for (const msg of messages) {
+    const date = formatDate(msg.timestamp);
+    if (date !== lastDate) {
+      groupedMessages.push({ type: "date", date });
+      lastDate = date;
+    }
+    groupedMessages.push({ type: "message", ...msg });
+  }
+
+  if (!currentUser) {
+    return (
+      <div style={{
+        minHeight: "100vh", background: "#0F0F1A",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        fontFamily: "'Georgia', serif",
+      }}>
+        <style>{`
+          @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Lato:wght@300;400;700&display=swap');
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          input::placeholder { color: #555; }
+          input:focus { outline: none; border-color: #FF6B6B !important; }
+          .login-btn:hover { background: #ff5252 !important; transform: translateY(-1px); }
+          .login-btn:active { transform: translateY(0); }
+        `}</style>
+        <div style={{
+          background: "#16162A", borderRadius: 20, padding: "48px 40px",
+          width: 380, boxShadow: "0 30px 80px rgba(0,0,0,0.6)",
+          border: "1px solid #2a2a45",
+        }}>
+          <div style={{ textAlign: "center", marginBottom: 36 }}>
+            <div style={{ fontSize: 48, marginBottom: 12 }}>💬</div>
+            <h1 style={{
+              fontFamily: "'Playfair Display', serif",
+              fontSize: 28, color: "#fff", fontWeight: 700,
+              letterSpacing: 1,
+            }}>Notre Groupe</h1>
+            <p style={{ color: "#666", fontSize: 13, marginTop: 6, fontFamily: "'Lato', sans-serif", fontWeight: 300 }}>
+              Connectez-vous pour rejoindre la conversation
+            </p>
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <label style={{ display: "block", color: "#999", fontSize: 11, letterSpacing: 2, marginBottom: 8, fontFamily: "'Lato', sans-serif", fontWeight: 700, textTransform: "uppercase" }}>
+              Identifiant
+            </label>
+            <input
+              value={loginUsername}
+              onChange={e => setLoginUsername(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && handleLogin()}
+              placeholder="votre identifiant"
+              style={{
+                width: "100%", padding: "12px 16px",
+                background: "#0F0F1A", border: "1px solid #2a2a45",
+                borderRadius: 10, color: "#fff",
+                fontFamily: "'Lato', sans-serif", fontSize: 14,
+                transition: "border-color 0.2s",
+              }}
+            />
+          </div>
+
+          <div style={{ marginBottom: 24 }}>
+            <label style={{ display: "block", color: "#999", fontSize: 11, letterSpacing: 2, marginBottom: 8, fontFamily: "'Lato', sans-serif", fontWeight: 700, textTransform: "uppercase" }}>
+              Mot de passe
+            </label>
+            <input
+              type="password"
+              value={loginPassword}
+              onChange={e => setLoginPassword(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && handleLogin()}
+              placeholder="votre mot de passe"
+              style={{
+                width: "100%", padding: "12px 16px",
+                background: "#0F0F1A", border: "1px solid #2a2a45",
+                borderRadius: 10, color: "#fff",
+                fontFamily: "'Lato', sans-serif", fontSize: 14,
+                transition: "border-color 0.2s",
+              }}
+            />
+          </div>
+
+          {loginError && (
+            <div style={{
+              background: "#2d1515", border: "1px solid #5a2020",
+              borderRadius: 8, padding: "10px 14px", marginBottom: 16,
+              color: "#ff8080", fontSize: 13, fontFamily: "'Lato', sans-serif",
+            }}>
+              ⚠️ {loginError}
+            </div>
+          )}
+
+          <button
+            className="login-btn"
+            onClick={handleLogin}
+            style={{
+              width: "100%", padding: "14px",
+              background: "#FF6B6B", color: "#fff",
+              border: "none", borderRadius: 10,
+              fontSize: 15, fontWeight: 700,
+              fontFamily: "'Lato', sans-serif",
+              cursor: "pointer", letterSpacing: 0.5,
+              transition: "all 0.2s",
+            }}
+          >
+            Se connecter →
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{
+      minHeight: "100vh", background: "#0F0F1A",
+      fontFamily: "'Lato', sans-serif",
+      display: "flex", flexDirection: "column",
+    }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Lato:wght@300;400;700&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #2a2a45; border-radius: 4px; }
+        input::placeholder { color: #444; }
+        input:focus, textarea:focus { outline: none; }
+        textarea { resize: none; }
+        .msg-bubble:hover { filter: brightness(1.05); }
+        .member-item:hover { background: #1e1e35 !important; }
+        .action-btn:hover { opacity: 0.8; }
+        .tab-btn:hover { background: #1e1e35 !important; }
+        .send-btn:hover { background: #ff5252 !important; }
+        .logout-btn:hover { color: #FF6B6B !important; }
+      `}</style>
+
+      {/* Header */}
+      <div style={{
+        background: "#16162A", borderBottom: "1px solid #2a2a45",
+        padding: "14px 24px", display: "flex", alignItems: "center",
+        justifyContent: "space-between", position: "sticky", top: 0, zIndex: 100,
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <span style={{ fontSize: 24 }}>💬</span>
+          <div>
+            <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: 18, color: "#fff" }}>
+              Notre Groupe
+            </h1>
+            <p style={{ color: "#555", fontSize: 11, letterSpacing: 1 }}>{users.length} MEMBRES</p>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <button
+            onClick={() => setShowMembers(!showMembers)}
+            style={{
+              background: showMembers ? "#2a2a45" : "transparent",
+              border: "1px solid #2a2a45", borderRadius: 8,
+              color: "#aaa", padding: "6px 12px", fontSize: 12,
+              cursor: "pointer", transition: "all 0.2s",
+            }}
+          >
+            👥 Membres
+          </button>
+
+          {currentUser.isAdmin && (
+            <button
+              onClick={() => setView(view === "admin" ? "chat" : "admin")}
+              style={{
+                background: view === "admin" ? "#FF6B6B" : "transparent",
+                border: "1px solid " + (view === "admin" ? "#FF6B6B" : "#2a2a45"),
+                borderRadius: 8, color: view === "admin" ? "#fff" : "#aaa",
+                padding: "6px 12px", fontSize: 12,
+                cursor: "pointer", transition: "all 0.2s",
+              }}
+            >
+              ⚙️ Admin
+            </button>
+          )}
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 18 }}>{currentUser.avatar}</span>
+            <span style={{ color: currentUser.color, fontSize: 13, fontWeight: 700 }}>
+              {currentUser.username}
+            </span>
+          </div>
+
+          <button
+            className="logout-btn"
+            onClick={() => { setCurrentUser(null); setView("chat"); }}
+            style={{
+              background: "none", border: "none",
+              color: "#555", cursor: "pointer",
+              fontSize: 12, transition: "color 0.2s",
+            }}
+          >
+            Déconnexion
+          </button>
+        </div>
+      </div>
+
+      <div style={{ display: "flex", flex: 1, overflow: "hidden", maxHeight: "calc(100vh - 57px)" }}>
+
+        {/* Members sidebar */}
+        {showMembers && (
+          <div style={{
+            width: 200, background: "#16162A", borderRight: "1px solid #2a2a45",
+            overflowY: "auto", padding: "16px 0",
+          }}>
+            <p style={{ color: "#555", fontSize: 10, letterSpacing: 2, padding: "0 16px", marginBottom: 12, textTransform: "uppercase" }}>
+              Membres
+            </p>
+            {users.map(u => (
+              <div
+                key={u.id}
+                className="member-item"
+                style={{
+                  display: "flex", alignItems: "center", gap: 10,
+                  padding: "8px 16px", cursor: "default", transition: "background 0.15s",
+                }}
+              >
+                <span style={{ fontSize: 16 }}>{u.avatar}</span>
+                <div>
+                  <p style={{ color: u.color, fontSize: 13, fontWeight: 700 }}>{u.username}</p>
+                  {u.isAdmin && <p style={{ color: "#555", fontSize: 10 }}>Admin</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Main content */}
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+
+          {view === "chat" ? (
+            <>
+              {/* Messages */}
+              <div style={{
+                flex: 1, overflowY: "auto", padding: "24px 24px 8px",
+                display: "flex", flexDirection: "column", gap: 4,
+              }}>
+                {groupedMessages.length === 0 && (
+                  <div style={{ textAlign: "center", color: "#333", marginTop: 80 }}>
+                    <p style={{ fontSize: 40 }}>👋</p>
+                    <p style={{ marginTop: 8 }}>Soyez les premiers à écrire !</p>
+                  </div>
+                )}
+
+                {groupedMessages.map((item, i) => {
+                  if (item.type === "date") {
+                    return (
+                      <div key={i} style={{ textAlign: "center", margin: "16px 0 8px" }}>
+                        <span style={{
+                          background: "#1e1e35", color: "#555",
+                          fontSize: 11, padding: "4px 12px", borderRadius: 20,
+                          letterSpacing: 1,
+                        }}>
+                          {item.date}
+                        </span>
+                      </div>
+                    );
+                  }
+
+                  const isMe = item.userId === currentUser.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="msg-bubble"
+                      style={{
+                        display: "flex",
+                        flexDirection: isMe ? "row-reverse" : "row",
+                        alignItems: "flex-end", gap: 8,
+                        marginTop: 6, transition: "filter 0.15s",
+                      }}
+                    >
+                      <span style={{ fontSize: 20, flexShrink: 0 }}>{item.avatar}</span>
+                      <div style={{ maxWidth: "65%" }}>
+                        {!isMe && (
+                          <p style={{
+                            color: item.color, fontSize: 11, fontWeight: 700,
+                            marginBottom: 4, letterSpacing: 0.5,
+                          }}>
+                            {item.username}
+                          </p>
+                        )}
+                        <div style={{
+                          background: isMe ? "#FF6B6B" : "#1e1e35",
+                          color: "#fff", borderRadius: isMe ? "16px 4px 16px 16px" : "4px 16px 16px 16px",
+                          padding: "10px 14px", fontSize: 14, lineHeight: 1.5,
+                          wordBreak: "break-word",
+                          boxShadow: isMe ? "0 4px 12px rgba(255,107,107,0.3)" : "0 2px 8px rgba(0,0,0,0.3)",
+                        }}>
+                          {item.text}
+                        </div>
+                        <p style={{
+                          color: "#333", fontSize: 10, marginTop: 3,
+                          textAlign: isMe ? "right" : "left",
+                        }}>
+                          {formatTime(item.timestamp)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Input */}
+              <div style={{
+                padding: "12px 24px 20px",
+                background: "#16162A", borderTop: "1px solid #2a2a45",
+              }}>
+                <div style={{
+                  display: "flex", gap: 10, alignItems: "flex-end",
+                  background: "#0F0F1A", borderRadius: 14,
+                  border: "1px solid #2a2a45", padding: "8px 8px 8px 16px",
+                }}>
+                  <textarea
+                    value={messageText}
+                    onChange={e => setMessageText(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSendMessage();
+                      }
+                    }}
+                    placeholder="Écrivez un message… (Entrée pour envoyer)"
+                    rows={1}
+                    style={{
+                      flex: 1, background: "none", border: "none",
+                      color: "#fff", fontSize: 14, fontFamily: "'Lato', sans-serif",
+                      lineHeight: 1.5, maxHeight: 100, overflowY: "auto",
+                      paddingTop: 4,
+                    }}
+                  />
+                  <button
+                    className="send-btn"
+                    onClick={handleSendMessage}
+                    disabled={!messageText.trim()}
+                    style={{
+                      background: messageText.trim() ? "#FF6B6B" : "#2a2a45",
+                      color: "#fff", border: "none",
+                      borderRadius: 10, width: 38, height: 38,
+                      cursor: messageText.trim() ? "pointer" : "default",
+                      fontSize: 16, transition: "all 0.2s",
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    ➤
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            /* Admin Panel */
+            <div style={{ flex: 1, overflowY: "auto", padding: 32 }}>
+              <h2 style={{
+                fontFamily: "'Playfair Display', serif",
+                fontSize: 24, color: "#fff", marginBottom: 8,
+              }}>
+                Panneau Administrateur
+              </h2>
+              <p style={{ color: "#555", fontSize: 13, marginBottom: 28 }}>
+                Modifier les identifiants et mots de passe des membres
+              </p>
+
+              {editSuccess && (
+                <div style={{
+                  background: "#0d2d1a", border: "1px solid #1a5a35",
+                  borderRadius: 8, padding: "10px 16px", marginBottom: 20,
+                  color: "#4ade80", fontSize: 13,
+                }}>
+                  ✅ {editSuccess}
+                </div>
+              )}
+
+              <div style={{
+                display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+                gap: 16,
+              }}>
+                {users.map(u => (
+                  <div key={u.id} style={{
+                    background: "#16162A", border: "1px solid #2a2a45",
+                    borderRadius: 14, padding: 20,
+                    borderLeft: `3px solid ${u.color}`,
+                  }}>
+                    {editingUser?.id === u.id ? (
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+                          <span style={{ fontSize: 20 }}>{u.avatar}</span>
+                          <span style={{ color: u.color, fontWeight: 700, fontSize: 13 }}>
+                            Modification
+                          </span>
+                        </div>
+                        <div style={{ marginBottom: 10 }}>
+                          <label style={{ color: "#666", fontSize: 10, letterSpacing: 2, display: "block", marginBottom: 5, textTransform: "uppercase" }}>
+                            Identifiant
+                          </label>
+                          <input
+                            value={editForm.username}
+                            onChange={e => setEditForm(f => ({ ...f, username: e.target.value }))}
+                            style={{
+                              width: "100%", background: "#0F0F1A",
+                              border: "1px solid #2a2a45", borderRadius: 8,
+                              color: "#fff", padding: "8px 12px", fontSize: 13,
+                              fontFamily: "'Lato', sans-serif",
+                            }}
+                          />
+                        </div>
+                        <div style={{ marginBottom: 14 }}>
+                          <label style={{ color: "#666", fontSize: 10, letterSpacing: 2, display: "block", marginBottom: 5, textTransform: "uppercase" }}>
+                            Mot de passe
+                          </label>
+                          <input
+                            value={editForm.password}
+                            onChange={e => setEditForm(f => ({ ...f, password: e.target.value }))}
+                            style={{
+                              width: "100%", background: "#0F0F1A",
+                              border: "1px solid #2a2a45", borderRadius: 8,
+                              color: "#fff", padding: "8px 12px", fontSize: 13,
+                              fontFamily: "'Lato', sans-serif",
+                            }}
+                          />
+                        </div>
+                        {editError && <p style={{ color: "#ff8080", fontSize: 12, marginBottom: 10 }}>{editError}</p>}
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button
+                            onClick={handleSaveEdit}
+                            style={{
+                              flex: 1, background: "#FF6B6B", color: "#fff",
+                              border: "none", borderRadius: 8, padding: "8px",
+                              fontSize: 12, fontWeight: 700, cursor: "pointer",
+                              fontFamily: "'Lato', sans-serif",
+                            }}
+                          >
+                            Sauvegarder
+                          </button>
+                          <button
+                            onClick={() => setEditingUser(null)}
+                            style={{
+                              background: "#2a2a45", color: "#aaa",
+                              border: "none", borderRadius: 8, padding: "8px 14px",
+                              fontSize: 12, cursor: "pointer",
+                              fontFamily: "'Lato', sans-serif",
+                            }}
+                          >
+                            Annuler
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <span style={{ fontSize: 22 }}>{u.avatar}</span>
+                          <div>
+                            <p style={{ color: u.color, fontWeight: 700, fontSize: 14 }}>
+                              {u.username} {u.isAdmin && <span style={{ background: "#2a2a45", color: "#aaa", fontSize: 9, padding: "2px 6px", borderRadius: 4, letterSpacing: 1 }}>ADMIN</span>}
+                            </p>
+                            <p style={{ color: "#444", fontSize: 11, marginTop: 2 }}>
+                              ••••••••
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          className="action-btn"
+                          onClick={() => handleEditUser(u)}
+                          style={{
+                            background: "#2a2a45", color: "#aaa",
+                            border: "none", borderRadius: 8, padding: "6px 12px",
+                            fontSize: 12, cursor: "pointer", transition: "opacity 0.2s",
+                            fontFamily: "'Lato', sans-serif",
+                          }}
+                        >
+                          ✏️ Modifier
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
